@@ -31,14 +31,13 @@ input{background:var(--card);border:1px solid var(--line);border-radius:8px;padd
 .empty{color:var(--mut);padding:1rem 0}
 /* editor */
 #stage{flex:1;min-height:0;padding:0 .5rem .5rem}
-svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dyn [data-k]{pointer-events:none}
-.m-mover [data-k=j],.m-mover [data-k=b],.m-mover [data-k=m],.m-ataque [data-k=j],.m-borrar [data-k]{pointer-events:auto}
-.m-ataque [data-k=j]{cursor:pointer}
-.m-mover [data-k=r],.m-ataque [data-k=r]{pointer-events:auto;cursor:grab}
+.m-mover [data-k=j],.m-mover [data-k=b],.m-mover [data-k=m],.m-borrar [data-k]{pointer-events:auto}
+.m-mover [data-k=r]{pointer-events:auto;cursor:grab}
 .m-mover [data-k=j],.m-mover [data-k=b],.m-mover [data-k=m]{cursor:grab}
-.m-dibujar,.m-linea,.m-marca{cursor:crosshair}
-.menu{position:absolute;right:.8rem;top:100%;z-index:5;width:min(300px,calc(100vw - 1.6rem));background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem;box-shadow:0 8px 24px rgba(0,0,0,.18);display:none}
+.m-dibujar,.m-linea,.m-cuadro,.m-marcaV,.m-marcaR{cursor:crosshair}
+.menu{position:absolute;right:.8rem;top:100%;z-index:5;width:min(300px,calc(100vw - 1.6rem));background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem;box-shadow:0 8px 24px rgba(0,0,0,.18);display:none;max-height:calc(100vh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));max-height:calc(100dvh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .menu.open{display:block}
 .menu h2{font-size:.85rem;color:var(--mut);margin:.6rem 0 .4rem;font-weight:600}
 .menu h2:first-child{margin-top:0}
@@ -55,6 +54,7 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 const KEY='padel-pizarras', W=200, H=376;
 const EQ={A:{c:'#ff922b',n:'Naranja'},B:{c:'#9775fa',n:'Violeta'}};
 const COLORS=['#ffffff','#ffe066','#ff4d4d','#111111'];
+const MARCA={marcaV:'#3ddc5c',marcaR:'#ff4d4d'}; /* X verde y X roja; las marcas antiguas sin color siguen en lima */
 const PLAYERS=[['A','I'],['A','D'],['B','I'],['B','D']];
 const CONE_L=500, CONE_HALF=Math.atan2(140,300); /* 0 rad = hacia arriba; sin rotar, mira a la red */
 const ang=j=>j.a!=null?j.a:(j.y>=.5?0:Math.PI);
@@ -80,8 +80,8 @@ const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return[]}};
 const store=l=>{try{localStorage.setItem(KEY,JSON.stringify(l))}catch{alert('No se pudo guardar en este navegador.')}};
-let clearArm=null, delArm=null;
-let boards=load(), cur=null, mode='mover', color=COLORS[0], hist=[], drawing=null, drag=null, menuOpen=false, lineStart=null, lineEnd=null;
+let clearArm=null, delArm=null, atqOpen=false, brrOpen=false;
+let boards=load(), cur=null, mode='mover', color=COLORS[0], hist=[], drawing=null, drag=null, menuOpen=false, boxStart=null, boxEnd=null, rbPts=[], rbEnd=null; /* rbPts: puntos de la línea en curso (origen, rebotes en cristal...) */
 let showM=false;try{showM=localStorage.getItem('padel-metros')==='1'}catch{}
 let showH=false;try{showH=localStorage.getItem('padel-mano')==='1'}catch{}
 let showZ=false;try{showZ=localStorage.getItem('padel-zonas')==='1'}catch{}
@@ -115,17 +115,18 @@ const COURT=`<defs><pattern id="mesh" width="4" height="4" patternUnits="userSpa
 <rect x="12" y="12" width="176" height="352" fill="#2f6f9f"/>
 <g stroke="#fff" stroke-width="1.6" fill="none"><rect x="12" y="12" width="176" height="352"/><path d="M12 66H188M12 310H188M100 66V310"/></g>
 <g fill="#bfe6f2" stroke="#6fa9c0" stroke-width=".8"><rect x="4" y="4" width="192" height="8"/><rect x="4" y="364" width="192" height="8"/><rect x="4" y="12" width="8" height="54"/><rect x="4" y="310" width="8" height="54"/><rect x="188" y="12" width="8" height="54"/><rect x="188" y="310" width="8" height="54"/></g>
+<path d="M12 4V12M188 4V12M12 364V372M188 364V372M47.2 4V12M82.4 4V12M117.6 4V12M152.8 4V12M47.2 364V372M82.4 364V372M117.6 364V372M152.8 364V372M4 38.4H12M4 336.4H12M188 38.4H196M188 336.4H196" stroke="#3f7d96" stroke-width="1" fill="none"/>
 <g fill="url(#mesh)" stroke="#6b7a80" stroke-width=".8"><rect x="4" y="66" width="8" height="244"/><rect x="188" y="66" width="8" height="244"/></g>
 <g fill="#e8590c" stroke="#7a2e05" stroke-width=".8"><rect x="3" y="154" width="10" height="30"/><rect x="3" y="192" width="10" height="30"/><rect x="187" y="154" width="10" height="30"/><rect x="187" y="192" width="10" height="30"/></g>
 <line x1="12" y1="188" x2="188" y2="188" stroke="#f1f1f1" stroke-width="3"/><line x1="12" y1="188" x2="188" y2="188" stroke="#222" stroke-width="1" stroke-dasharray="1.5 2"/>
 <circle cx="8" cy="188" r="3.5" fill="#222"/><circle cx="192" cy="188" r="3.5" fill="#222"/>`;
 
 function viewEditor(b){
-  cur=b;if(!b.contenido.marcas)b.contenido.marcas=[];hist=[];mode='mover';lineStart=null;menuOpen=false;clearTimeout(clearArm);clearArm=null;
+  cur=b;if(!b.contenido.marcas)b.contenido.marcas=[];hist=[];mode='mover';rbPts=[];rbEnd=null;menuOpen=false;b.contenido.trazos.forEach(t=>{if(t.rebote){t.recta=true;delete t.rebote}}); /* los rebotes de la versión anterior pasan a ser líneas normales */clearTimeout(clearArm);clearArm=null;
   app.innerHTML=`<div class="bar"><button id="back" aria-label="Volver al listado">Pizarras</button>
   <input id="title" value="${esc(b.titulo)}" aria-label="Título"><button id="undo">Deshacer</button><button id="mb" aria-expanded="false">Menú</button>
   <div class="menu" id="menu"></div></div>
-  <div id="stage"><svg id="svg" viewBox="0 0 ${W} ${H}" class="m-mover">${COURT}<g class="dyn" id="dyn"></g></svg></div>`;
+  <div id="stage"><svg id="svg" viewBox="-8 -8 ${W+16} ${H+16}" class="m-mover">${COURT}<g class="dyn" id="dyn"></g></svg></div>`;
   $('#back').onclick=()=>location.hash='#/';
   $('#title').onchange=e=>{cur.titulo=e.target.value.trim()||'Sin título';persist()};
   $('#undo').onclick=undo;
@@ -134,7 +135,7 @@ function viewEditor(b){
 }
 function persist(){cur.updatedAt=new Date().toISOString();store(boards)}
 function snap(){hist.push(JSON.stringify(cur.contenido));if(hist.length>50)hist.shift()}
-function undo(){if(!hist.length)return;cur.contenido=JSON.parse(hist.pop());persist();render()}
+function undo(){if(rbPts.length){rbPts.pop();rbEnd=rbPts[rbPts.length-1]||null;render();return}if(!hist.length)return;cur.contenido=JSON.parse(hist.pop());persist();render()}
 
 function drawMenu(){
   const m=$('#menu'),c=cur.contenido;
@@ -144,25 +145,46 @@ function drawMenu(){
     const used=c.jugadores.some(j=>j.id===e+'-'+l);
     return `<button data-add="${e}-${l}" ${used?'disabled':''}><span class="dot" style="background:${EQ[e].c}"></span>${EQ[e].n} ${l}</button>`}).join('')}</div>
   <h2>Balón</h2><button id="ball">${c.balon?'Quitar balón':'Añadir balón'}</button>
-  <h2>Herramienta</h2><div class="row">${[['mover','Mover'],['dibujar','Dibujar'],['linea','Línea'],['marca','Marcar X'],['ataque','Ataque (V)'],['borrar','Borrar']].map(([k,n])=>`<button data-mode="${k}" class="${mode===k?'on':''}">${n}</button>`).join('')}</div>
+  <h2>Herramienta</h2><div class="row">${[['mover','Mover'],['dibujar','Dibujar'],['linea','Línea'],['cuadro','Cuadro'],['marcaV','Marcar X'],['marcaR','Marcar X']].map(([k,n])=>`<button data-mode="${k}" class="${mode===k?'on':''}">${MARCA[k]?`<span class="dot" style="background:${MARCA[k]}"></span>`:''}${n}</button>`).join('')}</div>
+  ${mode==='linea'?'<p style="font-size:.78rem;color:var(--mut);margin-top:.35rem">Toca el origen. Toca fuera de la pista para rebotar en el cristal y dentro para terminar. Para acabar en el cristal, toca otra vez el mismo punto.</p>':''}
   <h2>Estilo de línea</h2><div class="row">${[['flecha','Flecha'],['punteada','Punteada'],['simple','Simple']].map(([k,n])=>`<button data-estilo="${k}" class="${estilo===k?'on':''}">${n}</button>`).join('')}</div>
+  <h2>Color del trazo</h2><div class="row">${COLORS.map(x=>`<button class="sw ${color===x&&(mode==='dibujar'||mode==='linea'||mode==='cuadro')?'on':''}" data-color="${x}" style="background:${x}" aria-label="Color ${x}"></button>`).join('')}</div>
+  <button id="atq" aria-expanded="${atqOpen}" style="margin-top:.4rem;width:100%;display:flex;justify-content:space-between"><span>Ataque (V)</span><span aria-hidden="true">${atqOpen?'▴':'▾'}</span></button>
+  ${atqOpen?`<div class="grid" style="margin-top:.4rem">${PLAYERS.map(([e,l])=>{
+    const j=c.jugadores.find(x=>x.id===e+'-'+l);
+    return `<button data-atq="${e}-${l}" class="${j&&j.v?'on':''}" aria-pressed="${!!(j&&j.v)}" ${j?'':'disabled'}><span class="dot" style="background:${EQ[e].c}"></span>${EQ[e].n} ${l}</button>`}).join('')}</div>
+  <p style="font-size:.78rem;color:var(--mut);margin-top:.35rem">Activa el cono de ataque de cada jugador. Para girarlo, usa Mover.</p>`:''}
+  <button id="brr" class="${mode==='borrar'?'on':''}" aria-expanded="${brrOpen}" style="margin-top:.4rem;width:100%;display:flex;justify-content:space-between"><span>Borrar</span><span aria-hidden="true">${brrOpen?'▴':'▾'}</span></button>
+  ${brrOpen?`<div class="grid" style="margin-top:.4rem">${[['j','Jugadores',c.jugadores.length],['b','Balón',c.balon?1:0],['t','Líneas y trazos',c.trazos.filter(x=>!x.cuadro).length],['q','Cuadros',c.trazos.filter(x=>x.cuadro).length],['m','Marcas X',c.marcas.length]].filter(g=>g[2]).map(([k,n,q])=>`<button data-brr="${k}">${n}${k==='b'?'':' ('+q+')'}</button>`).join('')||'<p style="grid-column:1/-1;font-size:.85rem;color:var(--mut)">No hay elementos en la pizarra.</p>'}</div>
+  <button data-mode="borrar" class="${mode==='borrar'?'on':''}" style="margin-top:.4rem;width:100%">Tocar para borrar uno a uno</button>
+  <p style="font-size:.78rem;color:var(--mut);margin-top:.35rem">Cada botón borra todo ese grupo. Puedes recuperarlo con Deshacer.</p>`:''}
   <button id="met" class="${showM?'on':''}" aria-pressed="${showM}" style="margin-top:.4rem;width:100%">Medir líneas en metros: ${showM?'sí':'no'}</button>
   <h2>Mostrar en la pista</h2>
   <button id="hnd" class="${showH?'on':''}" aria-pressed="${showH}" style="margin-top:.4rem;width:100%">Drive y revés: ${showH?'sí':'no'}</button>
   ${showH?'<p style="font-size:.78rem;color:var(--mut);margin-top:.35rem">Arco grueso = drive · punteado = revés. En Mover, toca a un jugador para cambiar diestro/zurdo.</p>':''}
   <button id="zon" class="${showZ?'on':''}" aria-pressed="${showZ}" style="margin-top:.4rem;width:100%">Zonas de la pista: ${showZ?'sí':'no'}</button>
-  <h2>Color del trazo</h2><div class="row">${COLORS.map(x=>`<button class="sw ${color===x&&(mode==='dibujar'||mode==='linea')?'on':''}" data-color="${x}" style="background:${x}" aria-label="Color ${x}"></button>`).join('')}</div>
   <h2>Pizarra</h2><div class="row"><button id="png" class="pri">Compartir imagen</button><button id="clear" class="${clearArm?'warn':''}">${clearArm?'¿Seguro? Toca otra vez':'Limpiar todo'}</button></div>`;
   m.querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>{
     const [e,l]=btn.dataset.add.split('-');
     if(c.jugadores.length>=4||c.jugadores.some(j=>j.id===btn.dataset.add))return;
-    snap();c.jugadores.push({id:e+'-'+l,equipo:e,lado:l,x:l==='I'?.3:.7,y:e==='A'?.75:.25});
+    snap();c.jugadores.push({id:e+'-'+l,equipo:e,lado:l,x:(l==='I')===(e==='A')?.3:.7,y:e==='A'?.75:.25});
     persist();render();drawMenu();
   });
   $('#ball').onclick=()=>{snap();c.balon=c.balon?null:{x:.5,y:.5};persist();render();drawMenu()};
   m.querySelectorAll('[data-mode]').forEach(btn=>btn.onclick=()=>{setMode(btn.dataset.mode);drawMenu()});
-  m.querySelectorAll('[data-color]').forEach(btn=>btn.onclick=()=>{color=btn.dataset.color;setMode(mode==='linea'?'linea':'dibujar');drawMenu()});
-  m.querySelectorAll('[data-estilo]').forEach(btn=>btn.onclick=()=>{estilo=btn.dataset.estilo;try{localStorage.setItem('padel-estilo',estilo)}catch{}setMode('linea');drawMenu()});
+  m.querySelectorAll('[data-color]').forEach(btn=>btn.onclick=()=>{color=btn.dataset.color;setMode(mode==='linea'||mode==='cuadro'?mode:'dibujar');drawMenu()});
+  m.querySelectorAll('[data-estilo]').forEach(btn=>btn.onclick=()=>{estilo=btn.dataset.estilo;try{localStorage.setItem('padel-estilo',estilo)}catch{}setMode(mode==='cuadro'?mode:'linea');drawMenu()});
+  $('#atq').onclick=()=>{atqOpen=!atqOpen;drawMenu()};
+  m.querySelectorAll('[data-atq]').forEach(btn=>btn.onclick=()=>{
+    const j=c.jugadores.find(x=>x.id===btn.dataset.atq);if(!j)return;
+    snap();j.v=!j.v;persist();render();drawMenu();
+  });
+  $('#brr').onclick=()=>{brrOpen=!brrOpen;drawMenu()};
+  m.querySelectorAll('[data-brr]').forEach(btn=>btn.onclick=()=>{
+    snap();const k=btn.dataset.brr;
+    if(k==='j')c.jugadores=[];else if(k==='b')c.balon=null;else if(k==='t')c.trazos=c.trazos.filter(x=>x.cuadro);else if(k==='q')c.trazos=c.trazos.filter(x=>!x.cuadro);else if(k==='m')c.marcas=[];
+    persist();render();drawMenu();
+  });
   $('#met').onclick=()=>{showM=!showM;try{localStorage.setItem('padel-metros',showM?'1':'0')}catch{}render();drawMenu()};
   $('#hnd').onclick=()=>{showH=!showH;try{localStorage.setItem('padel-mano',showH?'1':'0')}catch{}render();drawMenu()};
   $('#zon').onclick=()=>{showZ=!showZ;try{localStorage.setItem('padel-zonas',showZ?'1':'0')}catch{}render();drawMenu()};
@@ -177,6 +199,7 @@ async function exportPng(){
   const svg=$('#svg').cloneNode(true);
   svg.querySelectorAll('.pv').forEach(n=>n.remove());
   svg.removeAttribute('class');
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
   svg.setAttribute('xmlns','http://www.w3.org/2000/svg');
   const S=4,w=W*S,h=H*S;
   svg.setAttribute('width',w);svg.setAttribute('height',h);
@@ -210,38 +233,47 @@ function showPng(blob,name,file){
   o.querySelector('#dl').onclick=()=>{const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()};
   const s=o.querySelector('#shr');if(s)s.onclick=()=>navigator.share({files:[file]}).catch(()=>{});
 }
-function setMode(m){mode=m;lineStart=null;render();$('#svg').setAttribute('class','m-'+m)}
+function setMode(m){mode=m;boxStart=boxEnd=null;rbPts=[];rbEnd=null;render();$('#svg').setAttribute('class','m-'+m)}
 
 function render(){
   const c=cur.contenido,px=v=>(v*W).toFixed(1),py=v=>(v*H).toFixed(1);
-  const lab=(a,b,cls='')=>{const m=Math.hypot((b.x-a.x)*W,(b.y-a.y)*H)/17.6;
+  const lab=(a,b,cls='',v)=>{const m=v!=null?v:Math.hypot((b.x-a.x)*W,(b.y-a.y)*H)/17.6;
     return `<text class="${cls}" x="${px((a.x+b.x)/2)}" y="${py((a.y+b.y)/2)-4}" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" stroke="#111" stroke-width="2.4" paint-order="stroke" style="pointer-events:none">${m.toLocaleString('es',{maximumFractionDigits:1})} m</text>`};
-  const d=t=>'M'+t.puntos.map(p=>px(p.x)+' '+py(p.y)).join('L');
+  const rc=t=>{const[a,b]=t.puntos,x1=px(a.x),y1=py(a.y),x2=px(b.x),y2=py(b.y);return `M${x1} ${y1}L${x2} ${y1}L${x2} ${y2}L${x1} ${y2}Z`};
+  const labBox=(a,b,cls='')=>{const f=v=>v.toLocaleString('es',{maximumFractionDigits:1}),w=Math.abs(b.x-a.x)*W/17.6,h=Math.abs(b.y-a.y)*H/17.6;
+    return `<text class="${cls}" x="${px((a.x+b.x)/2)}" y="${py((a.y+b.y)/2)}" dy=".35em" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" stroke="#111" stroke-width="2.4" paint-order="stroke" style="pointer-events:none">${f(w)} × ${f(h)} m</text>`};
+  const d=t=>t.cuadro?rc(t):'M'+t.puntos.map(p=>px(p.x)+' '+py(p.y)).join('L');
   const head=(a,b,col,cls='')=>{const x1=a.x*W,y1=a.y*H,x2=b.x*W,y2=b.y*H,L=Math.hypot(x2-x1,y2-y1);if(L<1)return'';
     const ux=(x2-x1)/L,uy=(y2-y1)/L,bx=x2-ux*8,by=y2-uy*8,f=n=>n.toFixed(1);
     return `<polygon class="${cls}" points="${f(x2)},${f(y2)} ${f(bx-uy*4.5)},${f(by+ux*4.5)} ${f(bx+uy*4.5)},${f(by-ux*4.5)}" fill="${col}" stroke="${col}" stroke-width="1" stroke-linejoin="round" style="pointer-events:none"/>`};
+  const labRb=(P,cls='')=>{let tot=0,bi=1,bl=-1;for(let i=1;i<P.length;i++){const l=Math.hypot((P[i].x-P[i-1].x)*W,(P[i].y-P[i-1].y)*H);tot+=l;if(l>bl){bl=l;bi=i}}
+    return lab(P[bi-1],P[bi],cls,tot/17.6)};
   const hasHead=t=>t.recta&&(t.estilo==='flecha'||t.estilo==='punteada');
-  const vis=t=>{if(!hasHead(t))return d(t);const[a,b]=t.puntos,x1=a.x*W,y1=a.y*H,x2=b.x*W,y2=b.y*H,L=Math.hypot(x2-x1,y2-y1);
-    if(L<10)return d(t);return `M${x1.toFixed(1)} ${y1.toFixed(1)}L${(x2-(x2-x1)/L*6).toFixed(1)} ${(y2-(y2-y1)/L*6).toFixed(1)}`};
+  const vis=t=>{if(!hasHead(t))return d(t);const P=t.puntos,a=P[P.length-2],b=P[P.length-1],x1=a.x*W,y1=a.y*H,x2=b.x*W,y2=b.y*H,L=Math.hypot(x2-x1,y2-y1);
+    if(L<10)return d(t);return 'M'+P.slice(0,-1).map(p=>px(p.x)+' '+py(p.y)).join('L')+'L'+(x2-(x2-x1)/L*6).toFixed(1)+' '+(y2-(y2-y1)/L*6).toFixed(1)};
+  const cont=(P,cls='',col)=>P.slice(1,-1).map(p=>`<circle class="${cls}" cx="${px(p.x)}" cy="${py(p.y)}" r="2.8" fill="${col}" stroke="#111" stroke-width=".9" style="pointer-events:none"/>`).join('');
   $('#dyn').innerHTML=(showZ?ZONAS:'')+
-    c.trazos.map(t=>`<path d="${vis(t)}" fill="none" stroke="${t.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"${t.recta&&t.estilo==='punteada'?' stroke-dasharray="5 4"':''}/>${hasHead(t)?head(t.puntos[0],t.puntos[1],t.color):''}
-      <path data-k="t" data-id="${t.id}" d="${d(t)}" fill="none" stroke="rgba(0,0,0,0)" stroke-width="12" stroke-linecap="round"/>${showM&&t.recta?lab(t.puntos[0],t.puntos[1]):''}`).join('')+
+    c.trazos.map(t=>`<path d="${vis(t)}" fill="${t.cuadro?t.color:'none'}"${t.cuadro?' fill-opacity=".14"':''} stroke="${t.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"${(t.recta||t.cuadro)&&t.estilo==='punteada'?' stroke-dasharray="5 4"':''}/>${hasHead(t)?head(t.puntos[t.puntos.length-2],t.puntos[t.puntos.length-1],t.color):''}${t.recta?cont(t.puntos,'',t.color):''}
+      <path data-k="t" data-id="${t.id}" d="${d(t)}" fill="none" stroke="rgba(0,0,0,0)" stroke-width="12" stroke-linecap="round"/>${showM&&t.recta?labRb(t.puntos):''}${showM&&t.cuadro?labBox(t.puntos[0],t.puntos[1]):''}`).join('')+
     c.jugadores.filter(j=>j.v).map(j=>{
       const X=j.x*W,Y=j.y*H,a=ang(j),f=n=>n.toFixed(1),col=EQ[j.equipo].c;
       const P=th=>f(X+Math.sin(th)*CONE_L)+' '+f(Y-Math.cos(th)*CONE_L),p1=P(a-CONE_HALF),p2=P(a+CONE_HALF);
       return `<g clip-path="url(#cc)" style="pointer-events:none"><polygon points="${f(X)},${f(Y)} ${p1.replace(' ',',')} ${p2.replace(' ',',')}" fill="${col}" fill-opacity=".18"/><path d="M${p1}L${f(X)} ${f(Y)}L${p2}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/></g>`}).join('')+
-    (c.marcas||[]).map(m=>`<g data-k="m" data-id="${m.id}" transform="translate(${px(m.x)} ${py(m.y)})"><circle r="8" fill="rgba(0,0,0,0)"/><path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" fill="none" stroke="#111" stroke-opacity=".6" stroke-width="4.4" stroke-linecap="round" style="pointer-events:none"/><path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" fill="none" stroke="#d8f34a" stroke-width="2.4" stroke-linecap="round" style="pointer-events:none"/></g>`).join('')+
+    (c.marcas||[]).map(m=>`<g data-k="m" data-id="${m.id}" transform="translate(${px(m.x)} ${py(m.y)})"><circle r="8" fill="rgba(0,0,0,0)"/><path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" fill="none" stroke="#111" stroke-opacity=".6" stroke-width="4.4" stroke-linecap="round" style="pointer-events:none"/><path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" fill="none" stroke="${m.c||'#d8f34a'}" stroke-width="2.4" stroke-linecap="round" style="pointer-events:none"/></g>`).join('')+
     c.jugadores.map(j=>`<g data-k="j" data-id="${j.id}" transform="translate(${px(j.x)} ${py(j.y)})"><circle r="11" fill="${EQ[j.equipo].c}" stroke="#fff" stroke-width="1.5"/><text text-anchor="middle" dy=".35em" font-size="11" font-weight="700" fill="#111" style="pointer-events:none">${j.lado}</text>${showH?hand(j):''}</g>`).join('')+
-    (mode==='mover'||mode==='ataque'?c.jugadores.filter(j=>j.v).map(j=>{
+    (mode==='mover'?c.jugadores.filter(j=>j.v).map(j=>{
       const a=ang(j),s=Math.sin(a),k=-Math.cos(a),col=EQ[j.equipo].c;
       return `<g class="pv" data-k="r" data-id="${j.id}" transform="translate(${px(j.x)} ${py(j.y)})"><line x1="${(s*11).toFixed(1)}" y1="${(k*11).toFixed(1)}" x2="${(s*19).toFixed(1)}" y2="${(k*19).toFixed(1)}" stroke="${col}" stroke-width="2" style="pointer-events:none"/><circle cx="${(s*22).toFixed(1)}" cy="${(k*22).toFixed(1)}" r="11" fill="rgba(0,0,0,0)"/><circle cx="${(s*22).toFixed(1)}" cy="${(k*22).toFixed(1)}" r="5" fill="${col}" stroke="#fff" stroke-width="1.5" style="pointer-events:none"/></g>`}).join(''):'')+
-    (lineStart?`<path class="pv" d="M${px(lineStart.x)} ${py(lineStart.y)}L${px(lineEnd.x)} ${py(lineEnd.y)}" stroke="${color}" stroke-width="2.6" stroke-dasharray="4 3" stroke-linecap="round" style="pointer-events:none"/>${estilo!=='simple'?head(lineStart,lineEnd,color,'pv'):''}<circle class="pv" cx="${px(lineStart.x)}" cy="${py(lineStart.y)}" r="3.5" fill="${color}" stroke="#111" stroke-width=".8" style="pointer-events:none"/>${showM?lab(lineStart,lineEnd,'pv'):''}`:'')+
+    (rbPts.length?`<path class="pv" d="M${[...rbPts,rbEnd].map(p=>px(p.x)+' '+py(p.y)).join('L')}" fill="none" stroke="${color}" stroke-width="2.6" stroke-dasharray="4 3" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"/>${estilo!=='simple'?head(rbPts[rbPts.length-1],rbEnd,color,'pv'):''}${cont([...rbPts,rbEnd],'pv',color)}<circle class="pv" cx="${px(rbPts[0].x)}" cy="${py(rbPts[0].y)}" r="3.5" fill="${color}" stroke="#111" stroke-width=".8" style="pointer-events:none"/>${showM?labRb([...rbPts,rbEnd],'pv'):''}`:'')+
+    (boxStart?`<path class="pv" d="${rc({puntos:[boxStart,boxEnd]})}" fill="${color}" fill-opacity=".14" stroke="${color}" stroke-width="2.6" stroke-dasharray="4 3" stroke-linejoin="round" style="pointer-events:none"/>${showM?labBox(boxStart,boxEnd,'pv'):''}`:'')+
     (c.balon?`<g data-k="b" transform="translate(${px(c.balon.x)} ${py(c.balon.y)})"><circle r="9" fill="rgba(0,0,0,0)"/><circle r="5" fill="#d8f34a" stroke="#4a5a00" stroke-width="1"/></g>`:'');
   if(menuOpen)drawMenu();
 }
 
 function bindSvg(){
   const svg=$('#svg');
+  /* un toque fuera de la pista (paredes y margen) se pega al cristal; dentro de la pista es un punto normal */
+  const rbPoint=p=>{const x=p.x*W,y=p.y*H,cx=Math.min(188,Math.max(12,x)),cy=Math.min(364,Math.max(12,y));return{x:cx/W,y:cy/H,wall:cx!==x||cy!==y}};
   const pt=(e,raw)=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
     return raw?{x:p.x/W,y:p.y/H}:{x:Math.min(1,Math.max(0,p.x/W)),y:Math.min(1,Math.max(0,p.y/H))}};
   svg.onpointerdown=e=>{
@@ -250,20 +282,23 @@ function bindSvg(){
     if(mode==='dibujar'){
       snap();drawing={id:uid(),color,puntos:[pt(e)]};c.trazos.push(drawing);svg.setPointerCapture(e.pointerId);render();
     }else if(mode==='linea'){
-      const p=pt(e);
-      if(!lineStart){lineStart=lineEnd=p}
-      else if(Math.hypot((p.x-lineStart.x)*W,(p.y-lineStart.y)*H)>2){
-        snap();c.trazos.push({id:uid(),color,puntos:[lineStart,p],recta:true,estilo});lineStart=null;persist();
+      /* origen; toque fuera de la pista = rebote en cristal; toque dentro = fin; repetir el punto del cristal = terminar ahí */
+      if(!rbPts.length){const p=pt(e);rbPts=[p];rbEnd=p}
+      else{
+        const q=rbPoint(pt(e,true)),last=rbPts[rbPts.length-1],dist=Math.hypot((q.x-last.x)*W,(q.y-last.y)*H);
+        const fin=P=>{snap();c.trazos.push({id:uid(),color,puntos:P,recta:true,estilo});rbPts=[];rbEnd=null;persist()};
+        if(q.wall){
+          if(dist>4){rbPts.push({x:q.x,y:q.y});rbEnd=rbPts[rbPts.length-1]}
+          else if(rbPts.length>=2)fin(rbPts);
+        }else if(dist>2)fin([...rbPts,{x:q.x,y:q.y}]);
       }
       render();
-    }else if(mode==='marca'){
-      const p=pt(e);snap();c.marcas.push({id:uid(),x:p.x,y:p.y});persist();render();
+    }else if(mode==='cuadro'){
+      const p=pt(e);boxStart=boxEnd=p;svg.setPointerCapture(e.pointerId);render();
+    }else if(mode==='marcaV'||mode==='marcaR'){
+      const p=pt(e);snap();c.marcas.push({id:uid(),x:p.x,y:p.y,c:MARCA[mode]});persist();render();
     }else if(mode==='mover'&&t){
       const p0=pt(e);snap();drag={k:t.dataset.k,id:t.dataset.id,sx:p0.x,sy:p0.y,moved:false};svg.setPointerCapture(e.pointerId);
-    }else if(mode==='ataque'&&t&&t.dataset.k==='r'){
-      snap();drag={k:'r',id:t.dataset.id};svg.setPointerCapture(e.pointerId);
-    }else if(mode==='ataque'&&t&&t.dataset.k==='j'){
-      snap();const j=c.jugadores.find(x=>x.id===t.dataset.id);j.v=!j.v;persist();render();
     }else if(mode==='borrar'&&t){
       snap();
       if(t.dataset.k==='j')c.jugadores=c.jugadores.filter(j=>j.id!==t.dataset.id);
@@ -274,7 +309,8 @@ function bindSvg(){
     }
   };
   svg.onpointermove=e=>{
-    if(lineStart&&!drag&&!drawing){lineEnd=pt(e);render()}
+    if(boxStart){boxEnd=pt(e);render()}
+    else if(rbPts.length&&!drag&&!drawing){const q=rbPoint(pt(e,true));rbEnd={x:q.x,y:q.y};render()}
     else if(drawing){drawing.puntos.push(pt(e));render()}
     else if(drag&&drag.k==='r'){
       const j=cur.contenido.jugadores.find(x=>x.id===drag.id),p=pt(e,true);
@@ -289,13 +325,18 @@ function bindSvg(){
     }
   };
   const end=()=>{
+    if(boxStart){
+      const a=boxStart,b=boxEnd;boxStart=boxEnd=null;
+      if(Math.abs(b.x-a.x)*W>2&&Math.abs(b.y-a.y)*H>2){snap();cur.contenido.trazos.push({id:uid(),color,puntos:[a,b],cuadro:true,estilo});persist()}
+      render();return;
+    }
     if(drag&&(drag.k==='j'||drag.k==='b'||drag.k==='m')&&drag.moved===false){
       const j=drag.k==='j'&&showH&&mode==='mover'?cur.contenido.jugadores.find(x=>x.id===drag.id):null;
       if(j){j.z=!j.z;render()}else hist.pop(); /* un toque sin cambio no deja paso en deshacer */
     }
     if(drawing||drag){drawing=drag=null;persist()}
   };
-  svg.onpointerup=end;svg.onpointercancel=()=>{if(drag)drag.moved=true;end()};
+  svg.onpointerup=end;svg.onpointercancel=()=>{if(boxStart){boxStart=boxEnd=null;render();return}if(drag)drag.moved=true;end()};
 }
 
 /* ---------- Router ---------- */
